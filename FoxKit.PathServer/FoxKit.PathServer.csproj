@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <RootNamespace>Fox.PathServer</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\Fox.Core\Fox.Core.csproj" />
+      <ProjectReference Include="..\Fox.FileSystem\Fox.FileSystem.csproj" />
+      <ProjectReference Include="..\Fox.Kernel\Fox.Kernel.csproj" />
+    </ItemGroup>
+    
+    <ItemGroup>
+        <Content Include="PathDictionary.txt">
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </Content>
+    </ItemGroup>
+
+</Project>

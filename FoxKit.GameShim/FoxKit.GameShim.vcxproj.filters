@@ -1,0 +1,38 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="fox">
+      <UniqueIdentifier>{ddab42bc-e9c1-4456-b2a2-6020f777e69b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="fox\fs">
+      <UniqueIdentifier>{75b879ef-2580-4c81-af0b-c6fd6970eb96}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="fox\fs\impl">
+      <UniqueIdentifier>{fa94b01d-a1fe-4970-af89-8fe0dca14b71}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="dllmain.cpp" />
+    <ClCompile Include="DInputProxy.cpp" />
+    <ClCompile Include="fox\FoxKernelString.cpp">
+      <Filter>fox</Filter>
+    </ClCompile>
+    <ClCompile Include="fox\fs\impl\FsDevelopPathResolver.cpp">
+      <Filter>fox\fs\impl</Filter>
+    </ClCompile>
+    <ClCompile Include="fox\fs\impl\FsPathCode.cpp">
+      <Filter>fox\fs\impl</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="fox\fs\impl\FsDevelopPathResolver.h">
+      <Filter>fox\fs\impl</Filter>
+    </ClInclude>
+    <ClInclude Include="fox\fs\impl\FsPathCode.h">
+      <Filter>fox\fs\impl</Filter>
+    </ClInclude>
+    <ClInclude Include="fox\FoxKernelString.h">
+      <Filter>fox</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>
