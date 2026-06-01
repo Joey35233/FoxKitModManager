@@ -127,19 +127,14 @@ public sealed class PathMap
 // KernelString> members at offsets +0x10 through +0x80 (0x10 steps) of the
 // engine's PathMapper struct.
 //
-//   RelToRel                (+0x10) — relative → relative
-//   RelToRelInverse         (+0x20) — relative → relative (inverse)
-//   RelToAbsPartial         (+0x30) — relative → absolute (with "./" variant)
-//   AbsToRel                (+0x40) — absolute → relative
-//   AbsToAbs                (+0x50) — absolute → absolute (ReplaceAbsoluteToAbsolutePathString)
-//   AbsToAbsInverse         (+0x60) — absolute → absolute (inverse)
-//   DevelopmentHostPath     (+0x70) — consulted by IsDevelopmentHostPath
-//   Directory               (+0x80) — consulted by ToDevelopmentHostPathString (first pass)
-//                                     and IsRealPath; never populated by PathMapper::Replace
-//                                     or SetDirectoryMap (SetDirectoryMap writes to the
-//                                     separate DirectoryMap at +0x00, which is a
-//                                     map<KernelString, list<KernelString>> and is not
-//                                     part of the path-resolution pipeline).
+//   RelToRel                        (+0x10) — relative → relative
+//   RelToRelInverse                 (+0x20) — relative → relative (inverse)
+//   RelToAbs                        (+0x30) — relative → absolute
+//   AbsToRel                        (+0x40) — absolute → relative
+//   AbsToAbs                        (+0x50) — absolute → absolute (ReplaceAbsoluteToAbsolutePathString)
+//   AbsToAbsInverse                 (+0x60) — absolute → absolute (inverse)
+//   DevHostAssetRootToAssetRoot     (+0x70) — consulted by IsDevelopmentHostPath
+//   AssetRootToDevHostAssetRoot     (+0x80) — consulted by ToDevelopmentHostPath
 //
 // The public Replace(from, to) method mirrors PathMapper::Replace, routing to
 // the correct sub-maps based on whether each argument is a rooted path.
@@ -147,14 +142,14 @@ public sealed class PathMapper
 {
     public static readonly PathMapper Instance = new();
 
-    internal readonly PathMap RelToRel            = new(); // +0x10
-    internal readonly PathMap RelToRelInverse     = new(); // +0x20
-    internal readonly PathMap RelToAbsPartial     = new(); // +0x30
-    internal readonly PathMap AbsToRel            = new(); // +0x40
-    internal readonly PathMap AbsToAbs            = new(); // +0x50
-    internal readonly PathMap AbsToAbsInverse     = new(); // +0x60
-    internal readonly PathMap DevelopmentHostPath = new(); // +0x70
-    internal readonly PathMap Directory           = new(); // +0x80
+    internal readonly PathMap RelToRel                    = new(); // +0x10
+    internal readonly PathMap RelToRelInverse             = new(); // +0x20
+    internal readonly PathMap RelToAbs                    = new(); // +0x30
+    internal readonly PathMap AbsToRel                    = new(); // +0x40
+    internal readonly PathMap AbsToAbs                    = new(); // +0x50
+    internal readonly PathMap AbsToAbsInverse             = new(); // +0x60
+    internal readonly PathMap DevHostAssetRootToAssetRoot = new(); // +0x70
+    internal readonly PathMap AssetRootToDevHostAssetRoot = new(); // +0x80
 
     private PathMapper() { }
 
@@ -191,8 +186,8 @@ public sealed class PathMapper
 
             if (toRooted)
             {
-                RelToAbsPartial.Add("./" + from, to);
-                RelToAbsPartial.Add(from, to);
+                RelToAbs.Add("./" + from, to);
+                RelToAbs.Add(from, to);
                 AbsToRel.Add(to, from);
 
                 if (workDir.Length > 0)
@@ -239,12 +234,10 @@ public sealed class PathMapper
     }
 
     // Port of fox::fs::PathMapper::IsDevelopmentHostPath.
-    // Returns true when the path has a prefix registered in DevelopmentHostPath (+0x70).
-    public bool IsDevelopmentHostPath(string path) => DevelopmentHostPath.Find(path);
+    public bool IsDevelopmentHostPath(string path) => DevHostAssetRootToAssetRoot.Find(path);
 
     // Port of fox::fs::PathMapper::IsRealPath.
-    // Returns true when the path has a prefix registered in Directory (+0x80).
-    public bool IsRealPath(string path) => Directory.Find(path);
+    public bool IsRealPath(string path) => AssetRootToDevHostAssetRoot.Find(path);
 
     // Port of fox::fs::PathMapper::ToRelativePath.
     // Applies the abs-to-rel pipeline: AbsToRel (+0x40), then if still rooted
@@ -308,39 +301,49 @@ public sealed class PathMapper
     // if/else prevented this cross-over.
     public void ToDevelopmentHostPathString(ref string path)
     {
-        Directory.Replace(ref path);
+        AssetRootToDevHostAssetRoot.Replace(ref path);
 
-        if (FileIo.Path.IsRooted(path))
+        if (Path.IsRooted(path))
         {
             AbsToRel.Replace(ref path);
-            if (FileIo.Path.IsRooted(path))
+            if (Path.IsRooted(path))
             {
                 ReplaceAbsoluteToAbsolutePathString(ref path);
                 AbsToRel.Replace(ref path);
-                if (FileIo.Path.IsRooted(path))
-                    goto finalCheck;
+                if (!Path.IsRooted(path))
+                {
+                    ReplaceRelativeToRelativePathInverseString(ref path);
+                }
             }
-            ReplaceRelativeToRelativePathInverseString(ref path);
+            else
+            {
+                ReplaceRelativeToRelativePathInverseString(ref path);
+            }
         }
 
-        // LAB_1400343f4: fresh IsRooted re-check — entered by both originally-
-        // not-rooted paths and rooted paths that became relative above.
-        if (!FileIo.Path.IsRooted(path))
+        if (!Path.IsRooted(path))
         {
-            RelToAbsPartial.Replace(ref path);
-            if (!FileIo.Path.IsRooted(path))
+            RelToAbs.Replace(ref path);
+            if (!Path.IsRooted(path))
             {
                 ReplaceRelativeToRelativePathString(ref path);
-                RelToAbsPartial.Replace(ref path);
-                if (!FileIo.Path.IsRooted(path))
-                    goto finalCheck;
+                RelToAbs.Replace(ref path);
+                if (!Path.IsRooted(path))
+                {
+                    if (Path.IsRooted(path))
+                        ReplaceAbsoluteToAbsolutePathString(ref path);
+                }
+                else
+                {
+                    ReplaceAbsoluteToAbsolutePathString(ref path);
+                }
             }
-            ReplaceAbsoluteToAbsolutePathString(ref path);
+            else
+            {
+                if (Path.IsRooted(path))
+                    ReplaceAbsoluteToAbsolutePathString(ref path);
+            }
         }
-
-    finalCheck:
-        if (FileIo.Path.IsRooted(path))
-            ReplaceAbsoluteToAbsolutePathString(ref path);
     }
 
     // Port of fox::fs::PathMapper::SetDirectoryMap (private).

@@ -45,13 +45,14 @@ public static class StaticPaths
     }
 
     // Port of fox::fs::StaticPaths::SetupRootPath.
-    public static void SetupRootPath(string rootPath)
+    // workingPathOverride is custom.
+    public static void SetupRootPath(string rootPath, string? workingPathOverride = null)
     {
         DevelopmentHostAssetRootPath = rootPath;
         FileSystem.SetRootDirectoryName(DevelopmentHostAssetRootPath);
         AssetRootPath = DevelopmentHostAssetRootPath;
 
-        string cwd = Environment.CurrentDirectory;
+        string cwd = workingPathOverride ?? Environment.CurrentDirectory;
         FileIo.Path.AddTrailingSeparator(ref cwd, isNative: true);
         CurrentRealPath = cwd;
 

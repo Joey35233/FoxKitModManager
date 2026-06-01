@@ -17,9 +17,10 @@ public static class Path
 
     // Port of fox::fs::Path::SetAssetRootPath.
     // Called from Lua via AssetConfiguration.SetAssetRootDirectoryPath.
-    public static void SetAssetRootPath(string rootPath)
+    // workingPathOverride is custom.
+    public static void SetAssetRootPath(string rootPath, string? workingPathOverride = null)
     {
-        StaticPaths.SetupRootPath(rootPath);
+        StaticPaths.SetupRootPath(rootPath, workingPathOverride);
     }
 
     public static string GetDevelopmentHostWorkingPath() => StaticPaths.DevelopmentHostWorkingPath;
@@ -31,4 +32,19 @@ public static class Path
     // Port of fox::fs::Path::Combine(char const*).
     // Delegates to PathImpl::Combine.
     public static void Combine(ref string path, string other) => PathImpl.Combine(ref path, other);
+    
+    // Port of fox::fs::Path::ToNative.
+    public static void ToNative(ref string path, uint level)
+    {
+        PathImpl.ToNative(ref path, level);
+    }
+
+    // Resolves a PathCode to a native filesystem path.
+    // Calls PathCodeResolver.Resolve to get the vpath, then ToNative to convert it.
+    public static string Resolve(PathCode code)
+    {
+        string vpath = PathCodeResolver.Resolve(code);
+        ToNative(ref vpath, 0);
+        return vpath;
+    }
 }

@@ -213,7 +213,7 @@ public unsafe class SecureQarFile : MountPoint
             // This logic is implicit in the EXE and present in the engine cooking settings.
             // deflate pattern:.*\.fpk$ added.
             // deflate pattern:.*\.fpkd$ added.
-            ulong outDecryptedSize = 0;
+            ulong writeSize = contentHeader.UncompressedSize;
             if (contentHeader.Hash.ExtCode is 2629 or 7594)
             {
                 using MemoryStream compressedStream = new MemoryStream(content[..(int)contentHeader.CompressedSize]);
@@ -221,16 +221,20 @@ public unsafe class SecureQarFile : MountPoint
                 using ZLibStream deflateStream = new ZLibStream(compressedStream, CompressionMode.Decompress);
 
                 deflateStream.CopyTo(decompressedStream);
-                outDecryptedSize = (ulong)decompressedStream.Length;
+                writeSize = (ulong)decompressedStream.Length;
             }
             else if (contentHeader.Hash.ExtCode == 796)
             {
                 fixed (byte* contentPtr = content)
-                    Decrypter.Decrypt(contentPtr, contentHeader.CompressedSize, contentPtr, &outDecryptedSize);
+                    Decrypter.Decrypt(contentPtr, contentHeader.CompressedSize, contentPtr, &writeSize);
             }
 
-            Console.WriteLine($"Hash: {contentHeader.Hash:x8} | US: {contentHeader.UncompressedSize:D8} | CS: {contentHeader.CompressedSize:D8} | Sig: {System.Text.Encoding.Latin1.GetString(content[..4])}");
-            _ = File.WriteAllBytesAsync($"0x{contentHeader.Hash:x8}.dat", content[..(int)outDecryptedSize]);
+            string outPath = Path.Resolve(contentHeader.Hash);
+            string? outDir = System.IO.Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(outDir))
+                Directory.CreateDirectory(outDir);
+            Console.WriteLine($"Hash: {contentHeader.Hash} | US: {contentHeader.UncompressedSize} | CS: {contentHeader.CompressedSize} | WriteSize: {writeSize} | {outPath}");
+            _ = File.WriteAllBytesAsync(outPath, content[..(int)writeSize]);
         }
     }
 }

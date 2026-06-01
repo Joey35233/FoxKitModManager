@@ -1,5 +1,6 @@
 using Fox;
 using Fox.FileSystem;
+using Path = Fox.FileSystem.Path;
 
 namespace FoxKit.Unpacker
 {
@@ -16,6 +17,12 @@ namespace FoxKit.Unpacker
             if (exeName != "mgsvtpp.exe" || !File.Exists(exePath))
                 return;
 
+            string dictionaryPath = System.IO.Path.Combine("PathDictionary.txt");
+            if (File.Exists(dictionaryPath))
+                PathCodeResolver.LoadDictionary(File.ReadAllLines(dictionaryPath));
+
+            Path.SetAssetRootPath("z:/", workingPathOverride: System.IO.Path.GetDirectoryName(exePath));
+            
             FileLocationManager.ResetMediaRootName(exePath);
 
             // Equivalent to fox::fs::impl::FileLocater::CreateInstance — runs
@@ -89,8 +96,13 @@ namespace FoxKit.Unpacker
             Parallel.ForEach(MountPointLocater.PatchStandAloneAssets, code =>
             {
                 string src = FileLocater.PatchFormatLocation(code);
-                if (File.Exists(src))
-                    File.Copy(src, System.IO.Path.GetFileName(src), overwrite: true);
+                if (!File.Exists(src))
+                    return;
+                string dst = Fox.FileSystem.Path.Resolve(code);
+                string? dstDir = System.IO.Path.GetDirectoryName(dst);
+                if (!string.IsNullOrEmpty(dstDir))
+                    Directory.CreateDirectory(dstDir);
+                File.Copy(src, dst, overwrite: true);
             });
 
             Parallel.ForEach(MountPointLocater.StandAloneAssets, code =>
@@ -98,9 +110,17 @@ namespace FoxKit.Unpacker
                 if (patchedStandaloneFiles.Contains(code))
                     return;
                 string src = FileLocater.FormatLocation(code);
-                if (File.Exists(src))
-                    File.Copy(src, System.IO.Path.GetFileName(src), overwrite: true);
+                if (!File.Exists(src))
+                    return;
+                string dst = Fox.FileSystem.Path.Resolve(code);
+                string? dstDir = System.IO.Path.GetDirectoryName(dst);
+                if (!string.IsNullOrEmpty(dstDir))
+                    Directory.CreateDirectory(dstDir);
+                File.Copy(src, dst, overwrite: true);
             });
+
+            if (Fox.FileSystem.PathCodeResolver.GetExplicitDictionaryData() is string[] explicitDictionaryData)
+                File.WriteAllLines("ExplicitPathDictionary.txt", explicitDictionaryData);
 
             return;
         }

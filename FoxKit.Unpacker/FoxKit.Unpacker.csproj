@@ -14,4 +14,10 @@
       <ProjectReference Include="..\Fox.Kernel\Fox.Kernel.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Content Include="PathDictionary.txt">
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </Content>
+    </ItemGroup>
+
 </Project>

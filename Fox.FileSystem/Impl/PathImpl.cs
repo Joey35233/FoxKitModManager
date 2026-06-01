@@ -22,7 +22,7 @@ public static class PathImpl
 {
     // Port of fox::fs::impl::PathImpl::ToNative.
     // Calls ToReal (which calls ToDevelopmentHost), then ToNativeSeparator.
-    public static void ToNative(ref string path, uint level = 3)
+    public static void ToNative(ref string path, uint level)
     {
         ToReal(ref path, level);
         ToNativeSeparator(ref path);
