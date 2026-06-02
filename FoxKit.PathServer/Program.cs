@@ -7,6 +7,11 @@
 //     bytes [4..7]  : big-endian uint32 — JSON payload length
 //     bytes [8..N]  : UTF-8 JSON payload  (N = 8 + json_length - 1)
 //
+//   IMPORTANT: the game calls recv(buf, 0x800) exactly once per PDU and
+//   checks that the return value equals json_length + 8.  The entire PDU
+//   must therefore arrive in a single TCP segment — always send it as one
+//   combined buffer, never as separate header + body writes.
+//
 //   FallbackResolver sends queries; this server sends responses.
 //
 //   Query types (field "query" in the JSON):
@@ -234,15 +239,17 @@ static class Program
     // ── Wire I/O ─────────────────────────────────────────────────────────────
 
     // Send one framed PDU:  [0x00000000][big-endian uint32 length][json bytes]
+    // The game calls recv(buf, 0x800) once and validates by checking that the
+    // return value equals json_length + 8, so the entire PDU must arrive in a
+    // single TCP segment — write it as one buffer.
     static async Task SendMessageAsync(NetworkStream stream, string json)
     {
         byte[] body   = Encoding.UTF8.GetBytes(json);
-        byte[] header = new byte[8];                                // [0..3] stay zero
-        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(4), (uint)body.Length);
+        byte[] packet = new byte[8 + body.Length];                  // [0..3] stay zero
+        BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(4), (uint)body.Length);
+        body.CopyTo(packet, 8);
 
-        await stream.WriteAsync(header);
-        await stream.WriteAsync(body);
-        await stream.FlushAsync();
+        await stream.WriteAsync(packet);
     }
 
     // Read exactly 'count' bytes, returning false on clean EOF.

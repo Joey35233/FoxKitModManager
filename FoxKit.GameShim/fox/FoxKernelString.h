@@ -15,6 +15,14 @@ namespace fox
 
 		size_t Length;
 		size_t Capacity;
+
+	public:
+		KernelString();
+		KernelString(const char* str);
+		KernelString& Assign(const char* str);
+		const char* CString() const;
+		
+		~KernelString();
 	};
 
 	class KernelWideString

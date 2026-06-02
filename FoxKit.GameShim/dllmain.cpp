@@ -34,6 +34,8 @@ bool APIENTRY DllMain(HMODULE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         VirtualProtect(vtbl, vtblSize, PAGE_READWRITE, &oldProtect);
         fox::fs::impl::PathCodeResolver::BindVTBL(vtbl);
         VirtualProtect(vtbl, vtblSize, oldProtect, &oldProtect);
+
+        fox::fs::impl::PathCodeResolver::LoadExplicitDictionary();
     }
     else if (fdwReason == DLL_PROCESS_DETACH)
     {
