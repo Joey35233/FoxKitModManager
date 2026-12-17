@@ -161,8 +161,8 @@ public static class PathCodeResolver
     };
 
     private static Dictionary<uint, string> ExtensionMap = new Dictionary<uint, string>(Extensions.Length);
-
-    private static Dictionary<ulong, string> PathMap = new Dictionary<ulong, string>();
+    
+    private static Dictionary<PathCode, string> PathMap = new Dictionary<PathCode, string>();
 
     static PathCodeResolver()
     {
@@ -174,66 +174,14 @@ public static class PathCodeResolver
         }
     }
 
-    public static void LoadDictionary(string[] paths, bool useTracker = false)
+    public static void LoadDictionary(string[] paths)
     {
         foreach (string path in paths)
         {
-            ulong codeData = HashingBitConverter.PathCodeToUInt64(new PathCode(path));
-            if (!PathMap.TryAdd(codeData & Hashing.PATH_CODE_BASE_MASK, path))
-                Console.WriteLine($"PathCodeResolver: failed to add path {path}");
-        }
-        
-        if (useTracker)
-            ExplicitResolvedTracker = new System.Collections.Concurrent.ConcurrentDictionary<PathCode, string>();
-    }
-
-    private static System.Collections.Concurrent.ConcurrentDictionary<PathCode, string>? ExplicitResolvedTracker = null;
-
-    public static string Resolve(PathCode code)
-    {
-        ulong codeData = HashingBitConverter.PathCodeToUInt64(code);
-        string resolved;
-        if (PathMap.TryGetValue(codeData & Hashing.PATH_CODE_BASE_MASK, out string path))
-        {
-            uint extCodeData = code.ExtCode;
-            if (!ExtensionMap.TryGetValue(extCodeData, out string extension))
-                Console.WriteLine($"PathCodeResolver: failed to find extension for {extCodeData}");
-
-            resolved = path + extension;
-        }
-        else
-        {
-            resolved = code.ToString()[2..] + ".dat";
-        }
-        
-        ExplicitResolvedTracker?[code] = resolved;
-
-        return resolved;
-    }
-
-    public static string[]? GetExplicitDictionaryData()
-    {
-        if (ExplicitResolvedTracker == null)
-            return null;
-        
-        KeyValuePair<PathCode, string>[] pairs = ExplicitResolvedTracker.ToArray();
-        string[] result = new string[pairs.LongLength];
-        for (uint i = 0; i < result.LongLength; i++)
-            result[i] = $"{pairs[i].Key}\t{pairs[i].Value}";
-
-        return result;
-    }
-    
-    private static Dictionary<PathCode, string> ExplicitPathMap = new Dictionary<PathCode, string>();
-
-    public static void LoadExplicitDictionary(string[] paths)
-    {
-        foreach (string path in paths)
-        {
-            string[] comps = path.Split("\t");
-            if (comps.Length == 2)
+            string[] pair = path.Split("\t");
+            if (pair.Length == 2)
             {
-                if (!ExplicitPathMap.TryAdd(new PathCode(comps[0]), comps[1]))
+                if (!PathMap.TryAdd(new PathCode(pair[0]), pair[1]))
                     Console.WriteLine($"PathCodeResolver: failed to add explicit path {path}");
             }
             else
@@ -243,8 +191,8 @@ public static class PathCodeResolver
         }
     }
 
-    public static string? ExplicitResolve(PathCode code)
+    public static string? Resolve(PathCode code)
     {
-        return ExplicitPathMap.GetValueOrDefault(code);
+        return PathMap.GetValueOrDefault(code);
     }
 }

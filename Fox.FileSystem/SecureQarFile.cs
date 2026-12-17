@@ -31,7 +31,12 @@ public unsafe class SecureQarFile : MountPoint
     {
         public ulong Info;
 
-        public static int Compare(FHash a, FHash b) => a.Info < b.Info ? -1 : a.Info == b.Info ? 0 : 1;
+        public static int Compare(FHash a, FHash b)
+        {
+            ulong ka = a.Info & 0xFFFFFFFFFF;
+            ulong kb = b.Info & 0xFFFFFFFFFF;
+            return ka < kb ? -1 : ka == kb ? 0 : 1;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -124,117 +129,149 @@ public unsafe class SecureQarFile : MountPoint
         if (Info == null || Info.FileList.Length == 0)
             return null;
 
-        // Note: ContentEntryList coexists with FileList — Search still consults
-        // the path-code-indexed FileList. The CHash table is auxiliary content
-        // metadata, not a replacement.
+        ulong fullHash = HashingBitConverter.PathCodeToUInt64(searchHash);
+        bool foundFile = false;
+        ulong offset = 0;
 
-        FHash[] fileList = Info.FileList;
-        uint first = 0;
-        uint length = (uint)fileList.LongLength;
-        ulong searchKey = ((ulong)(searchHash & 0xff) << 32) | (HashingBitConverter.PathCodeToUInt64(searchHash) >> 32);
-        while (length > 0)
+        // First, check ConflictList.
+        if (Info.ConflictList is { Length: > 0 } conflictList)
         {
-            uint half = length / 2;
-            if ((fileList[first + half].Info & 0xFFFFFFFFFF) < searchKey)
+            uint first = 0;
+            uint length = (uint)conflictList.Length;
+            while (length > 0)
             {
-                first  += half + 1;
-                length -= half + 1;
+                uint half = length / 2;
+                if (conflictList[first + half].Hash < fullHash)
+                {
+                    first  += half + 1;
+                    length -= half + 1;
+                }
+                else
+                {
+                    length = half;
+                }
             }
-            else
+
+            if (first < conflictList.Length && conflictList[first].Hash == fullHash)
             {
-                length = half;
+                foundFile = true;
+                offset = (ulong)conflictList[first].BlockOffset << Info.BlockSizeExp;
             }
         }
-        
-        // TEMP: Fallback search - works in cases where the binary search above does not
-        for (first = 0; first < fileList.LongLength; first++)
+
+        // Then check FileList.
+        if (!foundFile)
         {
-            if (HashingBitConverter.PathCodeToUInt64(searchHash) >> 32 == (uint)fileList[first].Info && (byte)HashingBitConverter.PathCodeToUInt64(searchHash) == (byte)(fileList[first].Info >> 32))
-                break;
+            FHash[] fileList = Info.FileList;
+            ulong searchKey = ((fullHash & 0xff) << 32) | (fullHash >> 32);
+            uint first = 0;
+            uint length = (uint)fileList.LongLength;
+            while (length > 0)
+            {
+                uint half = length / 2;
+                if ((fileList[first + half].Info & 0xFFFFFFFFFF) < searchKey)
+                {
+                    first  += half + 1;
+                    length -= half + 1;
+                }
+                else
+                {
+                    length = half;
+                }
+            }
+
+            if (first < fileList.LongLength && (fileList[first].Info & 0xFFFFFFFFFF) == searchKey)
+            {
+                foundFile = true;
+                offset = (fileList[first].Info >> 40) << Info.BlockSizeExp;
+            }
         }
 
-        if (first < fileList.LongLength && HashingBitConverter.PathCodeToUInt64(searchHash) >> 32 == (uint)fileList[first].Info && (byte)HashingBitConverter.PathCodeToUInt64(searchHash) == (byte)(fileList[first].Info >> 32))
+        if (foundFile)
         {
-            ulong offset = (fileList[first].Info >> 40) << Info.BlockSizeExp;
             Stream.Seek((long)offset, SeekOrigin.Begin);
-
             ContentHeader contentHeader = new ContentHeader();
             Stream.ReadExactly(MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref contentHeader, 1)));
             EC1.SEHeader((byte*)&contentHeader, (uint)sizeof(ContentHeader), (uint)sizeof(ContentHeader));
-
             return new SQarFileStreamHandle(Stream, contentHeader, offset + (uint)sizeof(ContentHeader), contentHeader.CompressedSize);
         }
+        else
+        {
+            return null;
+        }
+    }
 
-        return null;
+    // Enumerate physical blocks once, including secondary entries for colliding index keys.
+    public IEnumerable<long> ContentOffsets()
+    {
+        var info = Info ?? throw new InvalidOperationException("Load the SQAR index first.");
+        var blocks = info.FileList.Select(f => (long)(f.Info >> 40)).ToHashSet();
+        if (info.ConflictList != null)
+            blocks.UnionWith(info.ConflictList.Select(f => (long)f.BlockOffset));
+        if (blocks.Count != info.FileList.Length)
+            throw new InvalidDataException($"Invalid SQAR block count in {Name}");
+        return blocks.Order().Select(b => b << info.BlockSizeExp);
+    }
+
+    public ContentHeader ReadHeader(long offset)
+    {
+        Stream.Position = offset;
+        ContentHeader header = default;
+        Stream.ReadExactly(new Span<byte>(&header, sizeof(ContentHeader)));
+        EC1.SEHeader((byte*)&header, (uint)sizeof(ContentHeader), (uint)sizeof(ContentHeader));
+        if (header.CompressedSize > Stream.Length - Stream.Position)
+            throw new InvalidDataException($"Invalid SQAR entry at {offset}");
+        return header;
+    }
+
+    public byte[] ReadContent(long offset, ContentHeader header)
+    {
+        Stream.Position = offset + sizeof(ContentHeader);
+        var content = new byte[checked((int)header.CompressedSize)];
+        Stream.ReadExactly(content);
+        if (content.Length == 0) return content;
+        fixed (byte* ptr = content)
+            EC1.SEContent(ptr, header.CompressedSize, 0, (uint)HashingBitConverter.PathCodeToUInt64(header.Hash), true);
+
+        if (header.Hash.ExtCode is 2629 or 7594 && !content.AsSpan().StartsWith("foxfpk"u8))
+        {
+            using var zip = new ZLibStream(new MemoryStream(content), CompressionMode.Decompress);
+            var unpacked = new byte[checked((int)header.UncompressedSize)];
+            zip.ReadExactly(unpacked);
+            if (zip.ReadByte() != -1) throw new InvalidDataException($"Invalid size for {header.Hash}");
+            return unpacked;
+        }
+        if (header.Hash.ExtCode is 796 or 5520)
+        {
+            ulong size;
+            fixed (byte* ptr = content)
+                size = Decrypter.Decrypt(ptr, header.CompressedSize, ptr, &size);
+            Array.Resize(ref content, checked((int)size));
+        }
+        return content;
     }
 
     public override void PopulateUniqueFileList(uint mountId, Dictionary<PathCode, FileInfo> fileList)
     {
-        if (Info == null)
-            return;
-
-        for (uint i = 0; i < Info.FileList.LongLength; i++)
+        foreach (long offset in ContentOffsets())
         {
-            FHash hash = Info.FileList[i];
-
-            ulong offset = (hash.Info >> 40) << Info.BlockSizeExp;
-            Stream.Seek((long)offset, SeekOrigin.Begin);
-
-            ContentHeader contentHeader = new ContentHeader();
-            Stream.ReadExactly(MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref contentHeader, 1)));
-            EC1.SEHeader((byte*)&contentHeader, (uint)sizeof(ContentHeader), (uint)sizeof(ContentHeader));
-
-            fileList[contentHeader.Hash] = new FileInfo { MountId = mountId, Hash = hash };
+            var header = ReadHeader(offset);
+            ulong code = HashingBitConverter.PathCodeToUInt64(header.Hash);
+            ulong key = ((code & 0xff) << 32) | (code >> 32);
+            var hash = new FHash { Info = ((ulong)(offset >> Info!.BlockSizeExp) << 40) | key };
+            fileList[header.Hash] = new FileInfo { MountId = mountId, Hash = hash };
         }
     }
 
     public override void Export(List<FileInfo> list)
     {
-        if (Info == null)
-            return;
-
-        for (uint i = 0; i < list.Count; i++)
+        foreach (var file in list)
         {
-            FHash hash = list[(int)i].Hash;
-
-            uint offset = (uint)(hash.Info >> 40) << Info.BlockSizeExp;
-            Stream.Seek((long)offset, SeekOrigin.Begin);
-
-            ContentHeader contentHeader = new ContentHeader();
-            Stream.ReadExactly(MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref contentHeader, 1)));
-            EC1.SEHeader((byte*)&contentHeader, (uint)sizeof(ContentHeader), (uint)sizeof(ContentHeader));
-
-            byte[] content = new byte[contentHeader.UncompressedSize];
-            long contentStreamPos = Stream.Position;
-            Stream.ReadExactly(content, 0, (int)contentHeader.CompressedSize);
-            fixed (byte* contentPtr = content)
-                EC1.SEContent(contentPtr, contentHeader.CompressedSize, (ulong)Math.Max(contentStreamPos - (offset + (uint)sizeof(ContentHeader)), 0), (uint)HashingBitConverter.PathCodeToUInt64(contentHeader.Hash), true);
-
-            // This logic is implicit in the EXE and present in the engine cooking settings.
-            // deflate pattern:.*\.fpk$ added.
-            // deflate pattern:.*\.fpkd$ added.
-            ulong writeSize = contentHeader.UncompressedSize;
-            if (contentHeader.Hash.ExtCode is 2629 or 7594)
-            {
-                using MemoryStream compressedStream = new MemoryStream(content[..(int)contentHeader.CompressedSize]);
-                using MemoryStream decompressedStream = new MemoryStream(content);
-                using ZLibStream deflateStream = new ZLibStream(compressedStream, CompressionMode.Decompress);
-
-                deflateStream.CopyTo(decompressedStream);
-                writeSize = (ulong)decompressedStream.Length;
-            }
-            else if (contentHeader.Hash.ExtCode == 796)
-            {
-                fixed (byte* contentPtr = content)
-                    Decrypter.Decrypt(contentPtr, contentHeader.CompressedSize, contentPtr, &writeSize);
-            }
-
-            string outPath = Path.Resolve(contentHeader.Hash);
-            string? outDir = System.IO.Path.GetDirectoryName(outPath);
-            if (!string.IsNullOrEmpty(outDir))
-                Directory.CreateDirectory(outDir);
-            Console.WriteLine($"Hash: {contentHeader.Hash} | US: {contentHeader.UncompressedSize} | CS: {contentHeader.CompressedSize} | WriteSize: {writeSize} | {outPath}");
-            _ = File.WriteAllBytesAsync(outPath, content[..(int)writeSize]);
+            long offset = (long)(file.Hash.Info >> 40) << Info!.BlockSizeExp;
+            var header = ReadHeader(offset);
+            string path = Path.Resolve(header.Hash);
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, ReadContent(offset, header));
         }
     }
 }

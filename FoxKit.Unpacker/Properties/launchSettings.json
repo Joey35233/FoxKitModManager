@@ -2,7 +2,7 @@
   "profiles": {
     "FoxKit.Unpacker": {
       "commandName": "Project",
-      "commandLineArgs": "\"C:\\Program Files (x86)\\Steam\\steamapps\\common\\MGS_TPP\\mgsvtpp.exe\""
+      "commandLineArgs": "\"C:\\Program Files (x86)\\Steam\\steamapps\\common\\MGS_TPP\\mgsvtpp.exe\" \"E:\\Root2\" \"%USERPROFILE%\\Desktop\\TPPPathUnhashing\\qar_dictionary.txt\""
     }
   }
 }

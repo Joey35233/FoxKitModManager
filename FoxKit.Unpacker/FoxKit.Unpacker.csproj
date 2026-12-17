@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
         <OutputType>Exe</OutputType>
@@ -12,12 +12,14 @@
       <ProjectReference Include="..\Fox.Core\Fox.Core.csproj" />
       <ProjectReference Include="..\Fox.FileSystem\Fox.FileSystem.csproj" />
       <ProjectReference Include="..\Fox.Kernel\Fox.Kernel.csproj" />
+      <ProjectReference Include="..\Fox.Anim\Fox.Anim.csproj" />
+      <ProjectReference Include="..\Fox.Gr\Fox.Gr.csproj" />
     </ItemGroup>
 
     <ItemGroup>
-        <Content Include="PathDictionary.txt">
-            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-        </Content>
+        <None Update="PathDictionary.txt">
+          <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
     </ItemGroup>
 
 </Project>

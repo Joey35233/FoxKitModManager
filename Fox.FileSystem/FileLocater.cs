@@ -86,6 +86,8 @@ public static class FileLocater
         };
     }
 
+    private const uint QARFileExt = 0xef;
+
     // Port of fox::fs::impl::FileLocaterImpl<1>::Locate. Resolves a path code
     // to either a mount-point entry (info.MountPoint / MountPointIoHandle) or
     // a loose-on-disk path (returned via `location`). The two output channels
@@ -106,7 +108,7 @@ public static class FileLocater
 
         uint extensionType = pathCode.ExtCode;
 
-        if (extensionType != 0xef)
+        if (extensionType != QARFileExt)
         {
             if (Array.BinarySearch(MountPointLocater.StandAloneAssets, pathCode) >= 0)
             {
@@ -146,15 +148,12 @@ public static class FileLocater
     // Port of fox::fs::impl::FileLocaterImpl<1>::FormatLocation.
     // Resolves a base standalone-asset path code to its on-disk location under
     // the main data-strap directory.
-    public static string FormatLocation(PathCode pathCode)
-        => GetChunkFileName($"{pathCode.ToString()[2..]}.dat");
+    public static string FormatLocation(PathCode pathCode) => GetChunkFileName($"{pathCode.ToString()[2..]}.dat");
 
     // Port of fox::fs::impl::FileLocaterImpl<2>::FormatLocation.
     // Resolves a patch standalone-asset path code to its on-disk location under
     // the patch strap's 0\data\ subdirectory.
-    public static string PatchFormatLocation(PathCode pathCode)
-        => FileLocationManager.GetPatchNativePath(
-            $"data{System.IO.Path.DirectorySeparatorChar}{pathCode.ToString()[2..]}.dat", false);
+    public static string PatchFormatLocation(PathCode pathCode) => FileLocationManager.GetPatchNativePath($"data{System.IO.Path.DirectorySeparatorChar}{pathCode.ToString()[2..]}.dat", false);
 
     // Port of fox::fs::impl::FileLocater::LoadManifest.
     private static void LoadManifest()

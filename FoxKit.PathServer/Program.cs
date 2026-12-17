@@ -66,7 +66,7 @@ static class Program
         int port = Port;
 
         string[] explicitPaths = File.ReadAllLines("ExplicitPathDictionary.txt");
-        PathCodeResolver.LoadExplicitDictionary(explicitPaths);
+        PathCodeResolver.LoadDictionary(explicitPaths);
         
         string[] basePaths = File.ReadAllLines("PathDictionary.txt");
         PathCodeResolver.LoadDictionary(basePaths);
@@ -99,7 +99,7 @@ static class Program
             {
                 while (true)
                 {
-                    if (!await ReadExactAsync(stream, header, 8))
+                    if (!await ReadDataAsync(stream, header, 8))
                         break;
 
                     uint jsonLen = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(4));
@@ -110,7 +110,7 @@ static class Program
                     }
 
                     byte[] body = new byte[jsonLen];
-                    if (!await ReadExactAsync(stream, body, jsonLen))
+                    if (!await ReadDataAsync(stream, body, jsonLen))
                         break;
 
                     string reqJson = Encoding.UTF8.GetString(body);
@@ -191,9 +191,9 @@ static class Program
     {
         PathCode code = new PathCode(vpath);
         
-        Console.WriteLine($"GetCode: {title} | {vpath} -> {code}");
+        Console.WriteLine($"GETCODE: {title} | {vpath} -> {code}");
         
-        return CodeResp(HashingBitConverter.PathCodeToUInt64(code));
+        return  JsonSerializer.Serialize(new { code = HashingBitConverter.PathCodeToUInt64(code) });
     }
 
     // query=2  code → vpath
@@ -201,11 +201,11 @@ static class Program
     static string Resolve(string title, ulong code)
     {
         PathCode pathCode = HashingBitConverter.ToPathCode(code);
-        string? vpath = PathCodeResolver.ExplicitResolve(pathCode);
+        string? vpath = PathCodeResolver.Resolve(pathCode);
         
-        Console.WriteLine($"Resolve: {title} | {pathCode} -> {vpath}{(vpath == null ? $" -> {PathCodeResolver.Resolve(pathCode)}" : "")}");
+        Console.WriteLine($"RESOLVE: {title} | {pathCode} -> {vpath}{(vpath == null ? $" -> {PathCodeResolver.Resolve(pathCode)}" : "")}");
         
-        return VpathResp(vpath ?? string.Empty); // empty → "not found" to the caller
+        return JsonSerializer.Serialize(new { vpath = vpath ?? string.Empty });
     }
 
     // query=3  title → extension list
@@ -213,57 +213,38 @@ static class Program
     // "extensions" (string array, null-terminated before passing to RegisterPathExtensions).
     static string UpdateDevExtensions(string title)
     {
-        Console.WriteLine($"UpdateDevExtensions: {title} | -> {PathCodeResolver.Extensions.Length}");
+        Console.WriteLine($"UPDATEDEVEXTENSIONS: {title} | -> {PathCodeResolver.Extensions.Length}");
         
         return JsonSerializer.Serialize(new { extensions = PathCodeResolver.Extensions });
     }
-
-    // query=4  vpath → reserved code
-    // FallbackResolver::ReserveCode sends {query:4, vpath, title} and reads back "code".
+    
+    // TODO
     static string ReserveCode(string title, string vpath)
     {
         // Stub: always returns 0 (caller checks only that it received a valid response).
         PathCode pathCode = HashingBitConverter.ToPathCode(0);
         
-        Console.WriteLine($"ReserveCode: {title} | {vpath} -> {pathCode}");
+        Console.WriteLine($"RESERVECODE: {title} | {vpath} -> {pathCode}");
         
-        return CodeResp(HashingBitConverter.PathCodeToUInt64(pathCode));
+        return JsonSerializer.Serialize(new { code = HashingBitConverter.PathCodeToUInt64(pathCode) });
     }
-
-    // ── Response helpers ─────────────────────────────────────────────────────
-
-    static string CodeResp(ulong code)   => JsonSerializer.Serialize(new { code });
-    static string VpathResp(string path) => JsonSerializer.Serialize(new { vpath = path });
-    static string ErrorResp(string msg)  => JsonSerializer.Serialize(new { error = msg });
-
-    // ── Wire I/O ─────────────────────────────────────────────────────────────
-
-    // Send one framed PDU:  [0x00000000][big-endian uint32 length][json bytes]
-    // The game calls recv(buf, 0x800) once and validates by checking that the
-    // return value equals json_length + 8, so the entire PDU must arrive in a
-    // single TCP segment — write it as one buffer.
+    
     static async Task SendMessageAsync(NetworkStream stream, string json)
     {
-        byte[] body   = Encoding.UTF8.GetBytes(json);
-        byte[] packet = new byte[8 + body.Length];                  // [0..3] stay zero
-        BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(4), (uint)body.Length);
-        body.CopyTo(packet, 8);
+        byte[] jsonData   = Encoding.UTF8.GetBytes(json);
+        byte[] packet = new byte[8 + jsonData.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(4), (uint)jsonData.Length);
+        jsonData.CopyTo(packet, 8);
 
         await stream.WriteAsync(packet);
     }
 
-    // Read exactly 'count' bytes, returning false on clean EOF.
-    static async Task<bool> ReadExactAsync(NetworkStream stream, byte[] buf, uint count)
+    static async Task<bool> ReadDataAsync(NetworkStream stream, byte[] buffer, uint count)
     {
-        int offset = 0;
-        int remaining = (int)count;
-        while (remaining > 0)
-        {
-            int n = await stream.ReadAsync(buf.AsMemory(offset, remaining));
-            if (n == 0) return false;
-            offset    += n;
-            remaining -= n;
-        }
-        return true;
+        int sizeRead = await stream.ReadAsync(buffer.AsMemory(0, (int)count));
+        if (sizeRead < 8)
+            return false;
+        else
+            return true;
     }
 }

@@ -15,37 +15,19 @@ public static class LuaBootstrapper
     // patch mounts → DLC mounts → regular chunk mounts.
     public static bool Bootstrap()
     {
-        string? initLua = FindLua("init.lua");
-        if (initLua == null)
-            return false;
-        
-        Execute(initLua);
+        throw new NotImplementedException();
 
-        string? startLua = FindLua("Tpp/start.lua");
-        if (initLua != null)
-            Execute(initLua);
+        //string? initLua = FindLua("init.lua");
+        //if (initLua == null)
+        //    return false;
+
+        //Execute(initLua);
+
+        //string? startLua = FindLua("Tpp/start.lua");
+        //if (initLua != null)
+        //    Execute(initLua);
 
         return true;
-    }
-
-    private static string? FindLua(string path)
-    {
-        foreach (MountPoint mp in FileSystem.FileSystem.PatchMountPoints)
-        {
-            string? s = mp.ReadStringData(path);
-            if (s != null) return s;
-        }
-        foreach (MountPoint mp in FileSystem.FileSystem.DlcMountPoints.Values)
-        {
-            string? s = mp.ReadStringData(path);
-            if (s != null) return s;
-        }
-        foreach (MountPoint mp in FileSystem.FileSystem.MountPoints.Values)
-        {
-            string? s = mp.ReadStringData(path);
-            if (s != null) return s;
-        }
-        return null;
     }
 
     // Executes Lua source in a sandboxed MoonSharp Script.
